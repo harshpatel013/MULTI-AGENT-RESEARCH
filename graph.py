@@ -7,6 +7,7 @@ from web_researcher import web_search, researcher, ResearchResult
 from rag import doc_search
 from langgraph.types import interrupt, Command
 import os
+import re
 from psycopg_pool import ConnectionPool
 from langgraph.checkpoint.postgres import PostgresSaver
 
@@ -88,21 +89,40 @@ def analyst_node(state: State) -> dict:
     ]
     return {"analysis": analyst.invoke(messages)}
 
+def cited_labels(text: str) -> list[str]:
+    """Find every citation label in a text, such as 4 or D1. Also reads [1, D2] and 【4】."""
+    labels = []
+    for group in re.findall(r"[\[【]\s*(D?\d+(?:\s*,\s*D?\d+)*)\s*[\]】]", text):
+        for label in re.split(r"\s*,\s*", group):
+            if label not in labels:
+                labels.append(label)
+    return labels
+
+def build_source_list(report: str, sources_text: str) -> str:
+    """List the sources the report cites, with the same labels the researcher saw."""
+    found = {}
+    for label, title, url in re.findall(r"^\[(D?\d+)\] (.*)\nURL: (.*)$", sources_text, re.MULTILINE):
+        found.setdefault(label, title if title == url else f"{title} - {url}")
+    lines = [f"- [{label}] {found[label]}" for label in cited_labels(report) if label in found]
+    return "\n".join(lines) or "No sources were cited."
+
 def writer_node(state: State) -> dict:
     r, a = state["research"], state["analysis"]
-    sources = "\n".join(f"[{i}] {s.title} - {s.url}" for i, s in enumerate(r.sources, 1))
     warnings = ""
     if not state["fact_check"].approved:
         warnings = "\n\nUNVERIFIED (fact-checker rejected these, list them in a '⚠ Unverified claims' section):\n" + \
                    "\n".join(state["fact_check"].issues)
     prompt = (
         "You are a report writer. Write a short markdown report with sections: Summary, "
-        "Key Findings (keep [n] citations), Analysis, Gaps, Sources. Use ONLY the material below.\n\n"
+        "Key Findings, Analysis, Gaps. Copy citations like [4] or [D1] exactly and never renumber them. "
+        "Do NOT write a Sources section, it is added afterwards. Use ONLY the material below.\n\n"
         f"Question: {state['question']}\n\nFindings:\n" + "\n".join(r.key_points) +
         "\n\nInsights:\n" + "\n".join(a.insights) +
-        "\n\nGaps:\n" + "\n".join(a.gaps) + f"\n\nSources:\n{sources}{warnings}"
+        "\n\nGaps:\n" + "\n".join(a.gaps) + warnings
     )
-    return {"report": llm.invoke(prompt).content}
+    report = llm.invoke(prompt).content
+    # The code writes the source list, not the AI, so the labels always match the citations.
+    return {"report": report + "\n\n## Sources\n\n" + build_source_list(report, state["sources_text"])}
 
 
 def route_after_check(state: State) -> str:
