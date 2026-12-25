@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Agents</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap">
+<!-- marked: turns Markdown into HTML. DOMPurify: removes unsafe code from that HTML. -->
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<style>
+  /* Every color is named once here, so changing the theme means editing only this block */
+  :root {
+    color-scheme: dark;
+    --bg: #12181b;
+    --panel: #1a2327;
+    --line: #2e3b41;
+    --text: #e6ecec;
+    --muted: #9badb1;
+    --done: #6fcf9f;    /* finished, verified */
+    --you: #f2b84b;     /* the human step and anything that needs you */
+    --bad: #f08a76;
+    --paper: #f6f4ee;
+    --ink: #20282b;
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --serif: "Newsreader", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); }
+  main { max-width: 920px; margin: 0 auto; padding: 56px 20px 96px; }
+  h1, h2 { font-family: var(--serif); font-weight: 500; line-height: 1.15; margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(2.1rem, 6vw, 3.2rem); letter-spacing: -.015em; }
+  h2 { font-size: 1.7rem; }
+  h3 { font-size: 1rem; font-weight: 600; margin: 28px 0 8px; }
+  .intro { color: var(--muted); max-width: 58ch; margin: 14px 0 32px; }
+  a { color: inherit; text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
+
+  /* Question box */
+  .ask { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .ask:focus-within { border-color: var(--you); }
+  textarea { width: 100%; background: none; border: 0; outline: 0; color: var(--text); font: 1.1rem/1.5 var(--sans); resize: vertical; }
+  textarea:focus-visible { outline: 0; }   /* the box around it lights up instead */
+  textarea::placeholder { color: var(--muted); }
+  .ask-row { display: flex; justify-content: flex-end; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  button { font: 500 1rem var(--sans); padding: 11px 20px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .primary { background: var(--text); color: var(--bg); }
+  .approve { background: var(--you); color: #231a05; }
+  .quiet { background: none; border-color: var(--line); color: var(--text); }
+  .quiet:hover:not(:disabled) { border-color: var(--muted); }
+  .examples button { font-size: .9rem; font-weight: 400; padding: 7px 13px; color: var(--muted); text-align: left; }
+
+  /* Agent pipeline */
+  .pipeline { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); margin: 44px 0 0; padding: 0; }
+  .step { position: relative; padding-right: 14px; color: var(--muted); }
+  .step::before { content: ""; position: absolute; top: 13px; left: 28px; right: 0; height: 2px; background: var(--line); }
+  .step:last-child::before { display: none; }
+  .dot { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); background: var(--bg); }
+  .dot svg { width: 14px; height: 14px; fill: none; stroke: var(--bg); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+  .name { font-weight: 600; margin-top: 10px; }
+  .detail { font-size: .875rem; line-height: 1.4; min-height: 2.8em; font-variant-numeric: tabular-nums; }
+  .step.running .name, .step.done .name, .step.waiting .name, .step.failed .name { color: var(--text); }
+  .step.running .dot { border-color: var(--line); border-top-color: var(--done); animation: spin .9s linear infinite; }
+  .step.done .dot { background: var(--done); border-color: var(--done); }
+  .step.done .dot svg { opacity: 1; }
+  .step.done::before { background: var(--done); }
+  .step.waiting .dot { border-color: var(--you); background: var(--you); box-shadow: 0 0 0 5px #f2b84b33; }
+  .step.waiting .detail { color: var(--you); }
+  .step.failed .dot { border-color: var(--bad); background: var(--bad); }
+  .step.failed .detail { color: var(--bad); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #status { margin: 20px 0 0; min-height: 1.6em; color: var(--muted); }
+  #status.error { color: var(--bad); }
+
+  /* Review screen */
+  .review { margin-top: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px; overflow-wrap: anywhere; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+  .badge { font-size: .875rem; font-weight: 500; padding: 3px 11px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.good { color: var(--done); border-color: currentColor; }
+  .badge.warn { color: var(--you); border-color: currentColor; }
+  .review p { margin: 0; max-width: 68ch; }
+  .review ul, .review ol { margin: 0; padding-left: 22px; max-width: 68ch; }
+  .review li { margin: 7px 0; }
+  .review li::marker { color: var(--muted); }
+  .cite { font-size: .8rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: #6fcf9f22; color: var(--done); white-space: nowrap; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+
+  /* The finished report looks like a sheet of paper */
+  .report { margin-top: 28px; background: var(--paper); color: var(--ink); border-radius: 6px; padding: clamp(24px, 6vw, 60px); overflow-wrap: anywhere; }
+  #report { font: 1.12rem/1.65 var(--serif); }
+  #report > :first-child { margin-top: 0; }
+  #report h1, #report h2, #report h3 { font-family: var(--serif); font-weight: 600; line-height: 1.2; margin: 1.5em 0 .5em; }
+  #report h1 { font-size: 2rem; letter-spacing: -.01em; }
+  #report h2 { font-size: 1.45rem; }
+  #report h3 { font-size: 1.18rem; }
+  #report hr { border: 0; border-top: 1px solid #d5d1c4; margin: 1.6em 0; }
+  #report table { display: block; overflow-x: auto; border-collapse: collapse; font: .95rem/1.45 var(--sans); }
+  #report th, #report td { border-bottom: 1px solid #d5d1c4; padding: 8px 14px 8px 0; text-align: left; vertical-align: top; }
+  #report pre { overflow-x: auto; }
+  .report .quiet { color: var(--ink); border-color: #b9b5a7; }
+
+  @media (max-width: 680px) {
+    main { padding-top: 32px; }
+    .pipeline { grid-template-columns: 1fr; }
+    .step { display: grid; grid-template-columns: 28px 1fr; column-gap: 14px; padding: 0 0 18px; }
+    .step::before { top: 28px; bottom: 0; left: 13px; right: auto; width: 2px; height: auto; }
+    .dot { grid-row: span 2; }
+    .name { margin: 0; }
+    .detail { min-height: 1.4em; }
+    .review { padding: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .step.running .dot { animation: none; border-color: var(--done); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Research Agents</h1>
+  <p class="intro">Four AI agents search the web and your documents, check the facts and look for patterns. Nothing is written until you approve the findings.</p>
+
+  <form class="ask" id="askForm">
+    <textarea id="question" rows="2" aria-label="Research question" placeholder="What do you want to research?"></textarea>
+    <div class="ask-row"><button class="primary" id="start">Start research</button></div>
+  </form>
+  <div class="examples" id="examples">
+    <button type="button" class="quiet">How is AI used in medical imaging?</button>
+    <button type="button" class="quiet">What are the trade-offs of solid-state batteries?</button>
+    <button type="button" class="quiet">What is retrieval-augmented generation?</button>
+  </div>
+
+  <ol class="pipeline" id="pipeline"></ol>
+  <p id="status" role="status"></p>
+
+  <section class="review" id="reviewCard" hidden>
+    <h2>Review the findings</h2>
+    <div class="badges" id="badges"></div>
+    <div id="reviewBody"></div>
+    <div class="actions">
+      <button class="approve" id="approve">Approve and write report</button>
+      <button class="quiet" id="reject">Reject</button>
+    </div>
+  </section>
+
+  <section class="report" id="reportCard" hidden>
+    <div id="report"></div>
+    <div class="actions"><button class="quiet" id="copy">Copy report</button></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// The ids are the node names from graph.py. The page finds each step by this name.
+const AGENTS = [
+  ["researcher", "Researcher", "Finds sources"],
+  ["fact_checker", "Fact-checker", "Checks every claim"],
+  ["analyst", "Analyst", "Finds patterns"],
+  ["human_review", "You", "Approve or reject"],
+  ["writer", "Writer", "Writes the report"],
+];
+const steps = {};      // one entry per agent: its element, and when it started
+let threadId = null;   // remembers which paused run we are reviewing
+let reportText = "";
+
+// ---------- Small helpers ----------
+
+// Create an element. textContent (not innerHTML) keeps text from websites harmless.
+function el(tag, text = "", className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+function setStatus(message, isError = false) {
+  $("status").textContent = message;
+  $("status").classList.toggle("error", isError);
+}
+
+function setBusy(busy) {
+  document.querySelectorAll("button").forEach((b) => b.disabled = busy);
+}
+
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ---------- Pipeline ----------
+
+function setStep(agent, state, detail) {
+  const step = steps[agent];
+  if (!step) return;
+  step.state = state;
+  step.box.className = "step " + state;
+  step.detail.textContent = detail;
+  if (state === "running") step.startedAt = Date.now();
+}
+
+function resetPipeline() {
+  AGENTS.forEach(([id, , role]) => setStep(id, "", role));
+}
+
+AGENTS.forEach(([id, name]) => {
+  const box = el("li");
+  const dot = el("span", "", "dot");
+  dot.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
+  const detail = el("div", "", "detail");
+  box.append(dot, el("div", name, "name"), detail);
+  $("pipeline").append(box);
+  steps[id] = { box, detail };
+});
+resetPipeline();
+
+const seconds = (step) => Math.round((Date.now() - step.startedAt) / 1000);
+
+// Once per second, update the timer of the agent that is working
+setInterval(() => {
+  Object.values(steps).forEach((step) => {
+    if (step.state === "running") step.detail.textContent = `Working, ${seconds(step)}s`;
+  });
+}, 1000);
+
+// ---------- Reading the live stream ----------
+
+// The server sends one JSON event per line. Network chunks can cut a line in half,
+// so the unfinished end stays in "buffer" until the rest of it arrives.
+async function streamPost(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const problem = await res.json().catch(() => ({}));
+    throw new Error(typeof problem.detail === "string" ? problem.detail : "Server error " + res.status);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let last = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      const event = JSON.parse(line);
+      last = event.type;
+      handleEvent(event);
+    }
+  }
+  if (!["review", "report", "rejected"].includes(last)) {
+    throw new Error("The connection closed before the agents finished");
+  }
+}
+
+function handleEvent(event) {
+  switch (event.type) {
+    case "thread":
+      threadId = event.thread_id;
+      break;
+    case "start":
+      if (event.agent === "human_review") break;   // your step is shown by the "review" event
+      if (event.agent === "researcher" && steps.fact_checker.state === "done") {
+        setStep("fact_checker", "", "Sent it back");
+        setStatus("The fact-checker found unsupported claims, so the researcher is trying again.");
+      }
+      setStep(event.agent, "running", "Working, 0s");
+      break;
+    case "done":
+      finishStep(event);
+      break;
+    case "review":
+      setStep("human_review", "waiting", "Waiting for you");
+      setStatus("The agents are done. Read the findings and decide.");
+      showReview(event);
+      break;
+    case "report":
+      setStatus("Your report is ready.");
+      showReport(event.report);
+      break;
+    case "rejected":
+      $("reviewCard").hidden = true;
+      setStatus("You rejected the findings, so no report was written.");
+      break;
+    case "error":
+      throw new Error(`An agent stopped with ${event.message}`);
+  }
+}
+
+function finishStep(event) {
+  const time = `${seconds(steps[event.agent] || {})}s`;
+  if (event.agent === "researcher") {
+    const retry = event.attempt > 1 ? `, attempt\u00a0${event.attempt}` : "";
+    setStep("researcher", "done", `${count(event.findings, "finding")} in ${time}${retry}`);
+    setStatus("");
+  } else if (event.agent === "fact_checker") {
+    const text = event.approved ? `All supported, ${time}` : `${count(event.issues.length, "issue")} found, ${time}`;
+    setStep("fact_checker", "done", text);
+  } else if (event.agent === "analyst") {
+    setStep("analyst", "done", `${count(event.insights, "insight")} in ${time}`);
+  } else if (event.agent === "writer") {
+    setStep("writer", "done", `Written in ${time}`);
+  }
+}
+
+// ---------- Review and report ----------
+
+// Show text, with citations such as [1] or [D2] highlighted
+function withCitations(tag, text) {
+  const node = el(tag);
+  String(text).split(/(\[D?\d+\])/).forEach((part) => {
+    node.append(/^\[D?\d+\]$/.test(part) ? el("span", part.slice(1, -1), "cite") : part);
+  });
+  return node;
+}
+
+function addList(title, items, tag = "ul") {
+  if (!items || !items.length) return;
+  const list = el(tag);
+  items.forEach((item) => list.append(withCitations("li", item)));
+  $("reviewBody").append(el("h3", title), list);
+}
+
+function addSources(sources) {
+  if (!sources || !sources.length) return;
+  const list = el("ul");
+  sources.forEach((source) => {
+    const item = el("li");
+    if (/^https?:\/\//.test(source.url)) {
+      const link = el("a", source.title || source.url);
+      link.href = source.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      item.append(link);
+    } else {
+      item.textContent = source.title || source.url;   // your own documents have no web link
+    }
+    list.append(item);
+  });
+  $("reviewBody").append(el("h3", "Sources"), list);
+}
+
+function showReview({ research, fact_check, analysis }) {
+  $("badges").replaceChildren();
+  $("reviewBody").replaceChildren();
+
+  if (fact_check) {
+    $("badges").append(fact_check.approved
+      ? el("span", "Verified by fact-checker", "badge good")
+      : el("span", "Has unverified claims", "badge warn"));
+  }
+  if (research.confidence) $("badges").append(el("span", `Confidence: ${research.confidence}`, "badge"));
+
+  $("reviewBody").append(withCitations("p", research.summary || ""));
+  if (fact_check && !fact_check.approved) addList("What the fact-checker could not verify", fact_check.issues);
+  addList("Key findings", research.key_points, "ol");
+  addList("Analyst insights", analysis && analysis.insights);
+  addList("What the sources don't cover", analysis && analysis.gaps);
+  addSources(research.sources);
+  $("reviewCard").hidden = false;
+}
+
+function showReport(markdown) {
+  reportText = markdown;
+  $("report").innerHTML = DOMPurify.sanitize(marked.parse(markdown));
+  $("reviewCard").hidden = true;
+  $("reportCard").hidden = false;
+  $("reportCard").scrollIntoView({ block: "start" });
+}
+
+// ---------- Buttons ----------
+
+async function run(url, body) {
+  setBusy(true);
+  try {
+    await streamPost(url, body);
+  } catch (err) {
+    AGENTS.forEach(([id]) => { if (steps[id].state === "running") setStep(id, "failed", "Stopped"); });
+    setStatus(`${err.message}. Please try again.`, true);
+  }
+  setBusy(false);
+}
+
+$("askForm").onsubmit = (e) => {
+  e.preventDefault();
+  if ($("start").disabled) return;
+  const question = $("question").value.trim();
+  if (!question) return setStatus("Type a question first.", true);
+  $("reviewCard").hidden = true;
+  $("reportCard").hidden = true;
+  resetPipeline();
+  setStatus("");
+  run("/research", { question });
+};
+
+// Enter starts the research, Shift+Enter adds a new line
+$("question").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    $("askForm").requestSubmit();
+  }
+};
+
+$("examples").onclick = (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  $("question").value = e.target.textContent;
+  $("question").focus();
+};
+
+function decide(approve) {
+  setStep("human_review", "done", approve ? "Approved" : "Rejected");
+  setStatus("");
+  run("/approve", { thread_id: threadId, approve });
+}
+$("approve").onclick = () => decide(true);
+$("reject").onclick = () => decide(false);
+
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText(reportText);
+  $("copy").textContent = "Copied";
+  setTimeout(() => $("copy").textContent = "Copy report", 1500);
+};
+</script>
+</body>
+</html>
