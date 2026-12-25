@@ -4,6 +4,10 @@ Ask a question, and a team of AI agents searches the web and your own documents,
 
 Built with LangGraph, FastAPI, PostgreSQL and Docker.
 
+![Progress of the five steps: three agents are done and the run is waiting for the user](images/pipeline.png)
+
+*The researcher needed three attempts to satisfy the fact-checker. Now the run is waiting for a person to approve the findings.*
+
 ## Why it is built this way
 
 A single AI prompt can state wrong things with confidence. This project splits the work so that mistakes have more chances to be caught:
@@ -38,6 +42,12 @@ flowchart TD
 | Writer | Turns the approved findings into a short report |
 
 The web page shows each agent's progress live while it works.
+
+### Example report
+
+The numbers point to the sources, which are listed at the end of each report. This picture shows the first part of a report.
+
+![The first part of a finished report, with a citation for every finding](images/report.png)
 
 ## Tech stack
 
